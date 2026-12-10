@@ -6,11 +6,20 @@ let
   # The fetchers. fetch_<type> fetches specs of type <type>.
   #
 
+  # `"builtin": false` in sources.json uses the nixpkgs fetchers instead of
+  # builtins.fetch*. That difference matters at build time, not just for
+  # convenience: the builtins run during evaluation, only look at the *local*
+  # store and otherwise download from the url, while pkgs.fetchurl/fetchzip are
+  # fixed-output derivations, whose store paths a binary cache can substitute.
+  # The default stays `true`, because the builtins need no nixpkgs at
+  # evaluation time (`import ./sources/sources.nix { }` keeps working).
+  useBuiltin = spec: if spec ? builtin then spec.builtin else true;
+
   fetch_file = pkgs: name: spec:
     let
       name' = sanitizeName name + "-src";
     in
-    if spec.builtin or true then
+    if useBuiltin spec then
       builtins_fetchurl { inherit (spec) url sha256; name = name'; }
     else
       pkgs.fetchurl { inherit (spec) url sha256; name = name'; };
@@ -19,7 +28,7 @@ let
     let
       name' = sanitizeName name + "-src";
     in
-    if spec.builtin or true then
+    if useBuiltin spec then
       builtins_fetchTarball { name = name'; inherit (spec) url sha256; }
     else
       pkgs.fetchzip { name = name'; inherit (spec) url sha256; };

@@ -40,6 +40,10 @@ pub fn update(store: &mut Store, name: &str, entry: &Entry, layout: &Layout) -> 
         SourceSpec::Docker { image } => docker(store, name, image)?,
     }
 
+    // `add` rebuilds the record from scratch, so a flag that is not in the config
+    // has to be put back afterwards.
+    store.set_builtin(name, entry.builtin);
+
     if let Some(build_attr) = &entry.build_attr {
         // `nix-build` evaluates `sources.json` from disk, so the rev and hash we
         // just resolved have to land there first — otherwise the deps hash we

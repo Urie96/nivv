@@ -11,6 +11,9 @@ pub struct Entry {
     pub pinned: bool,
     /// Attribute under `pkgs.` whose build supplies the deps hash.
     pub build_attr: Option<String>,
+    /// `builtin = false`: fetch with the nixpkgs fetchers (fixed-output
+    /// derivations, substitutable) instead of `builtins.fetch*`.
+    pub builtin: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +72,7 @@ struct Raw {
     wheel: Option<bool>,
     pinned: Option<bool>,
     build_attr: Option<String>,
+    builtin: Option<bool>,
 }
 
 macro_rules! reject {
@@ -103,6 +107,7 @@ impl Raw {
 
         let pinned = raw.pinned.unwrap_or(false);
         let build_attr = raw.build_attr.clone();
+        let builtin = raw.builtin.unwrap_or(true);
 
         let spec = if let Some(repo) = raw.github {
             reject!(
@@ -249,6 +254,7 @@ impl Raw {
             spec,
             pinned,
             build_attr,
+            builtin,
         })
     }
 }

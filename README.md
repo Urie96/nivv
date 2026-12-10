@@ -136,6 +136,7 @@ image = "homebridge/homebridge"
 | `version` | `npm`, `pypi` | pin an exact version |
 | `wheel` | `pypi` | fetch the wheel instead of the sdist |
 | `pinned` | all | `true`: never update this entry |
+| `builtin` | all | `false`: fetch with `pkgs.fetchurl` / `pkgs.fetchzip` (fixed-output derivations, substitutable from the binary cache) instead of `builtins.fetch*` |
 | `build_attr` | all | attribute whose build supplies the deps hash: `pkgs.<attr>` in `<root>/default.nix`, or `<root>#<attr>` under `--flake` |
 
 URL templates substitute `<owner>`, `<repo>`, `<rev>` and `<version>`.
@@ -175,6 +176,8 @@ Generated, sorted, two-space indented. Commit it.
 - `sha256` is only recomputed when `url` (or the image digest) changes, so a
   no-op run neither re-downloads nor rewrites the file.
 - `version` is for humans. `sources.nix` never reads it.
+- `builtin: false` (from `builtin = false` in the config) is written only when
+  set, and is the one flag `sources.nix` reads beyond the URL and hash.
 - Every source is written as soon as it is resolved, so a failure halfway
   through keeps the progress of the entries before it.
 
@@ -192,6 +195,22 @@ in
 `sources.nix` is the file niv generates; `nivv` does not touch it. It reads
 `sources.json` next to itself, and exposes `NIV_OVERRIDE_<name>` for pointing a
 source at a local checkout.
+
+By default sources are fetched with `builtins.fetchTarball` / `builtins.fetchurl`,
+which run during evaluation: they only check the local store and otherwise
+download from the url, so `substituters` are never consulted. With
+`builtin = false` that entry becomes a `pkgs.fetchzip` / `pkgs.fetchurl`
+fixed-output derivation, whose path `cache.nixos.org` (or your own cache) can
+serve — the same store path, so switching later reuses what is already there.
+That needs `pkgs` in scope:
+
+```nix
+{ pkgs, ... }:
+let
+  sources = import ./sources/sources.nix { inherit pkgs; };
+in
+  pkgs.callPackage ./pkg { src = sources.nixpkgs; }
+```
 
 ## Deleting, pinning
 

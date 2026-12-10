@@ -43,6 +43,18 @@ impl Store {
     pub fn insert(&mut self, name: &str, record: Record) {
         self.records.insert(name.to_string(), record);
     }
+
+    /// Write the `builtin` flag of `sources.nix` (`false` opts into the nixpkgs
+    /// fetchers). Dropped when true, so the default keeps `sources.json` clean.
+    pub fn set_builtin(&mut self, name: &str, builtin: bool) {
+        if let Some(record) = self.records.get_mut(name) {
+            if builtin {
+                record.remove("builtin");
+            } else {
+                record.insert("builtin".to_string(), Value::Bool(false));
+            }
+        }
+    }
 }
 
 #[derive(Debug)]

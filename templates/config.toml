@@ -20,6 +20,11 @@
 #   version          npm / pypi: pin an exact version
 #   wheel            pypi: fetch the wheel instead of the sdist
 #   pinned           true: never update this entry
+#   builtin          false: fetch with pkgs.fetchurl / pkgs.fetchzip (fixed-output
+#                    derivations, substitutable from the binary cache) instead of
+#                    builtins.fetchurl / builtins.fetchTarball, which run at
+#                    evaluation time, miss the binary cache and always download
+#                    from the url when the path is not in the local store yet
 #   build_attr       attribute whose build provides the deps hash: `pkgs.<attr>`
 #                    in <root>/default.nix, or `.<root>#<attr>` with --flake
 #
