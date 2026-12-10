@@ -1,4 +1,4 @@
-# Runtime deps: `git` for github_tag / git sources and `nix` for
+# Runtime deps: `git` for `tag = true` (github / git) and `nix` for
 # nix-prefetch-url / nix-build. `skopeo` and `nix-prefetch-docker` (image
 # sources) are deliberately not in PATH: only projects that pin container images
 # need them.

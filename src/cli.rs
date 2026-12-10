@@ -28,12 +28,17 @@ LAYOUT
   `nivv init` creates the second layout.
 
 TYPES  (see the comments in sources/config.toml)
-  github  github_tag  github_release  git  npm  pypi  image
+  github  git  npm  pypi  image
+
+  github   owner/repo; follows HEAD of the default branch, or `branch` / `rev`,
+           or the newest tag (`tag = true`, filtered by `tag_regex` when set),
+           or releases/latest (`release = true`)
+  git      repo url; follows HEAD or `branch`, or the newest tag (`tag = true`)
 
 EXTERNAL TOOLS
   nix-prefetch-url                hashing tarballs and files
   nix-build / nix build           deps hashes, for entries with `build_attr`
-  git                             github_tag and git sources
+  git                             github tags and plain git sources
   skopeo, nix-prefetch-docker     image sources
 ";
 

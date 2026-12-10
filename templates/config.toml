@@ -5,18 +5,30 @@
 #   nivv --help     full usage
 #
 # Exactly one source type per entry:
-#   github         = "owner/repo"     # follow HEAD of the default branch, or `branch` / `rev`
-#   github_tag     = "owner/repo"     # follow the newest tag, sorted by version
-#   github_release = "owner/repo"     # follow releases/latest
-#   git            = "<repo url>"     # plain git remote, `url` is required
+#   github         = "owner/repo"     # follow HEAD of the default branch, `branch`,
+#                                       # `rev`, the newest tag (`tag = true`) or
+#                                       # releases/latest (`release = true`)
+#   git            = "<repo url>"     # plain git remote, `url` is required;
+#                                       # `branch`, or `tag = true` for the newest tag
 #   npm            = "<package>"
 #   pypi           = "<package>"
 #   image          = "<name>:<tag>"   # container image, tag defaults to "latest"
 #
 # Options:
-#   url              download URL template; <owner> <repo> <rev> <version> are substituted
+#   url              download URL template; <owner> <repo> <rev> <version>
+#                    are substituted, and <version_no_v> is <version> without a
+#                    leading `v` (tag `v1.2.3` -> `1.2.3`), for artifacts whose
+#                    names drop it. Required for `git` and for `github` with
+#                    `release = true`
 #   branch           github / git: branch to follow
 #   rev              github: pin an exact revision
+#   tag              github / git: follow the newest tag, sorted by version,
+#                    instead of a branch
+#   tag_regex        github / git with `tag = true`: only tags matching this
+#                    regex are candidates, e.g. '^v[0-9]+\.[0-9]+\.[0-9]+$'
+#                    skips v1.14.0-rc1 (tags are ordered by version, so without
+#                    it a pre-release would win)
+#   release          github: follow releases/latest instead of a branch
 #   version          npm / pypi: pin an exact version
 #   wheel            pypi: fetch the wheel instead of the sdist
 #   pinned           true: never update this entry
@@ -28,14 +40,26 @@
 #   build_attr       attribute whose build provides the deps hash: `pkgs.<attr>`
 #                    in <root>/default.nix, or `.<root>#<attr>` with --flake
 #
-# `version` in the generated sources.json: tag/release sources use the tag name,
-# branch and rev sources use the nix-update convention `0-unstable-<commit date>`.
-# `git` sources keep the branch name (or the rev): asking git for a commit date
-# without cloning is not worth it. sources.nix never reads `version`, it is only
-# there for humans.
+# `version` in the generated sources.json: `tag = true` / `release = true`
+# sources use the tag name, branch and rev sources the nix-update convention
+# `0-unstable-<commit date>`.
+# `git` sources keep the branch name (or the rev, or the tag): asking git for a
+# commit date without cloning is not worth it. When the version is a `v`-prefixed
+# tag, `version_no_v` (the same tag without the `v`) is written next to it.
+# sources.nix never reads `version`, it is only there for humans.
 #
 # Example:
 #
 #   [nixpkgs]
 #   github = "NixOS/nixpkgs"
 #   branch = "nixos-unstable"
+#
+#   [tool]
+#   github = "owner/tool"
+#   tag = true
+#   tag_regex = '^v[0-9]+\.[0-9]+\.[0-9]+$'
+#
+#   [other-tool]
+#   git = "https://gitlab.com/owner/other-tool"
+#   tag = true
+#   url = "https://gitlab.com/owner/other-tool/-/archive/<version>/other-tool-<version>.tar.gz"

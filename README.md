@@ -97,11 +97,24 @@ github = "NixOS/nixpkgs"
 branch = "nixos-unstable"
 
 [just]
-github_tag = "casey/just"
+github = "casey/just"
+tag = true
+
+[herdr-plugin-sesh]
+github    = "fullerzz/herdr-plugin-sesh"
+tag       = true
+# only stable tags: v1.14.0-rc1 does not match
+tag_regex = '^v[0-9]+\.[0-9]+\.[0-9]+$'
 
 [gemini-cli-bin]
-github_release = "google-gemini/gemini-cli"
-url            = "https://github.com/google-gemini/gemini-cli/releases/download/<version>/gemini.js"
+github   = "google-gemini/gemini-cli"
+release  = true
+url      = "https://github.com/google-gemini/gemini-cli/releases/download/<version>/gemini.js"
+
+[gitlab-tool]
+git = "https://gitlab.com/owner/tool"
+tag = true
+url = "https://gitlab.com/owner/tool/-/archive/<version>/tool-<version>.tar.gz"
 
 [claude-code]
 npm       = "@anthropic-ai/claude-code"
@@ -118,10 +131,8 @@ image = "homebridge/homebridge"
 
 | Key | Tracks | `version` written to `sources.json` |
 | --- | --- | --- |
-| `github` | `HEAD` of the default branch, or `branch` / `rev` | `0-unstable-<commit date>`, or the branch/rev |
-| `github_tag` | newest tag, sorted by version | the tag |
-| `github_release` | `releases/latest` | the tag |
-| `git` | `HEAD` of a plain git remote, or `branch` | the branch, or the rev |
+| `github` | `HEAD` of the default branch, `branch`, `rev`, the newest tag (`tag = true`), or `releases/latest` (`release = true`) | `0-unstable-<commit date>`, the branch/rev, or the tag |
+| `git` | `HEAD` of a plain git remote, `branch`, or the newest tag (`tag = true`) | the branch, the rev, or the tag |
 | `npm` | newest version on the npm registry | the version |
 | `pypi` | newest version on PyPI | the version |
 | `image` | container image tag | — |
@@ -130,18 +141,38 @@ image = "homebridge/homebridge"
 
 | Option | Applies to | Meaning |
 | --- | --- | --- |
-| `url` | `github`, `github_tag`, `github_release`, `git` | download URL template; required for `git` and `github_release` |
+| `url` | `github`, `git` | download URL template; required for `git` and for `github` with `release = true` |
 | `branch` | `github`, `git` | branch to follow |
 | `rev` | `github` | pin an exact commit |
+| `tag` | `github`, `git` | `true`: follow the newest tag (sorted by version) instead of a branch |
+| `tag_regex` | `github`, `git` with `tag = true` | only tags matching this pattern are candidates; needs `tag = true` |
+| `release` | `github` | `true`: follow `releases/latest` instead of a branch |
 | `version` | `npm`, `pypi` | pin an exact version |
 | `wheel` | `pypi` | fetch the wheel instead of the sdist |
 | `pinned` | all | `true`: never update this entry |
 | `builtin` | all | `false`: fetch with `pkgs.fetchurl` / `pkgs.fetchzip` (fixed-output derivations, substitutable from the binary cache) instead of `builtins.fetch*` |
 | `build_attr` | all | attribute whose build supplies the deps hash: `pkgs.<attr>` in `<root>/default.nix`, or `<root>#<attr>` under `--flake` |
 
-URL templates substitute `<owner>`, `<repo>`, `<rev>` and `<version>`.
-`github` and `github_tag` default to
-`https://github.com/<owner>/<repo>/archive/<rev>.tar.gz`.
+`tag` and `release` are follow modes that replace `branch` / `rev`: a source
+follows one of `HEAD`/`branch`/`rev`, the newest tag, or the latest release.
+
+Tag candidates are ordered by git's version sort (`git ls-remote
+--sort=-v:refname`), which knows nothing about pre-releases: `v1.14.0-rc1` sorts
+above `v1.13.5` and would otherwise win. `tag_regex` filters that list before
+the newest entry is picked, so `tag_regex = '^v[0-9]+\.[0-9]+\.[0-9]+$'` keeps
+`v1.13.5`. The pattern is matched against the tag as written (`v1.14.0-rc1`),
+using [regex-lite](https://docs.rs/regex-lite): Rust's `regex` syntax without
+Unicode classes (`\d`, `\w`, `\s` are ASCII-only).
+
+URL templates substitute `<owner>`, `<repo>`, `<rev>`, `<version>` and
+`<version_no_v>`. The last two differ only by a leading `v` that release
+artifact names usually drop: the tag `v0.51.1` renders as `v0.51.1` in
+`<version>` and as `0.51.1` in `<version_no_v>` (`version-1.0` and `vNext` are
+left alone). `<owner>` and `<repo>` are only available for `github`, and `<rev>`
+for everything but `github` with `release = true`.
+Without a `url`, `github` fetches
+`https://github.com/<owner>/<repo>/archive/<rev>.tar.gz` (or `/<tag>.tar.gz`
+with `tag = true`).
 
 Unknown keys and options that belong to a different type are hard errors, so a
 typo in the config never silently changes behaviour:
@@ -149,6 +180,7 @@ typo in the config never silently changes behaviour:
 ```
 error: could not parse sources/config.toml: unknown field `brnach`, expected one of `github`, ...
 error: [six] `branch` is not an option of `pypi`
+error: [x] `branch` does not apply to `github` with `tag = true`
 error: [x] more than one source type is declared
 ```
 
@@ -176,6 +208,9 @@ Generated, sorted, two-space indented. Commit it.
 - `sha256` is only recomputed when `url` (or the image digest) changes, so a
   no-op run neither re-downloads nor rewrites the file.
 - `version` is for humans. `sources.nix` never reads it.
+- `version_no_v` is written next to `version` when they differ, i.e. when the
+  version is a `v`-prefixed tag (`v0.51.1` → `0.51.1`), so Nix code can use it
+  without `lib.removePrefix "v"`.
 - `builtin: false` (from `builtin = false` in the config) is written only when
   set, and is the one flag `sources.nix` reads beyond the URL and hash.
 - Every source is written as soon as it is resolved, so a failure halfway
@@ -280,7 +315,7 @@ nivv --flake claude-code                 # nix build .#claude-code
 | --- | --- |
 | `nix-prefetch-url` | every `tarball` / `file` hash |
 | `nix-build` or `nix build` | `build_attr` |
-| `git` (`gitMinimal` in the Nix package) | `github_tag`, `git` (`ls-remote`, no clone) |
+| `git` (`gitMinimal` in the Nix package) | `tag = true` on `github` / `git` (`ls-remote`, no clone) |
 | `skopeo` | `image`: reading the raw manifest |
 | `nix-prefetch-docker` | `image`: turning the digest into a Nix hash |
 
@@ -297,7 +332,8 @@ pins images. Images are always resolved for `linux/amd64`.
 ## Differences from niv
 
 - Tracks GitHub tags and releases, npm, PyPI and container images, not just
-  git revs and URLs.
+  git revs and URLs. `tag = true` and `release = true` are follow modes of
+  `github` (and `tag` of `git`), not source types of their own.
 - `pinned`, `build_attr` / `deps_hash`, and pruning of removed sources.
 - Config and output live together in `sources/` instead of the current
   directory, and paths are never derived from the location of `sources.nix`.
@@ -307,8 +343,10 @@ pins images. Images are always resolved for `linux/amd64`.
 
 ## Known limitations
 
-- `github_tag` sorts with `git ls-remote --sort=-v:refname`, so a repo that
-  mixes `1.42.0` and `v0.9.4` style tags can resolve to the `v`-prefixed one.
+- `github` sorts tags with `git ls-remote --sort=-v:refname` (both for
+  `tag = true` and `git` sources), so a repo that mixes `1.42.0` and `v0.9.4`
+  style tags can resolve to the `v`-prefixed one. `tag_regex` is the way out:
+  restrict the candidates to one shape.
 - PyPI wheel selection prefers a `-none-any.whl` and otherwise takes the first
   published wheel; there is no platform selection.
 

@@ -57,6 +57,17 @@ pub fn run(program: &str, args: &[String]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// `v1.2.3` -> `1.2.3`, but `version-1` and `vNext` are left alone. Release
+/// tags often keep a `v` that the artifacts drop (`v0.51.1` tag,
+/// `kitty-0.51.1.dmg` asset), so url templates get `<version_no_v>` next to
+/// `<version>`.
+pub fn strip_v(version: &str) -> &str {
+    match version.strip_prefix('v') {
+        Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => rest,
+        _ => version,
+    }
+}
+
 /// Strip leading dots and collapse runs of stray characters into a single `-`,
 /// matching the name niv derives for a fetch.
 pub fn sanitize_name(name: &str) -> String {
@@ -128,6 +139,18 @@ mod tests {
             "anthropic-ai-claude-code"
         );
         assert_eq!(sanitize_name("a+b_c?d=e.f"), "a+b_c?d=e.f");
+    }
+
+    #[test]
+    fn strip_v() {
+        assert_eq!(super::strip_v("v1.2.3"), "1.2.3");
+        assert_eq!(super::strip_v("1.2.3"), "1.2.3");
+        assert_eq!(
+            super::strip_v("0-unstable-2026-12-06"),
+            "0-unstable-2026-12-06"
+        );
+        assert_eq!(super::strip_v("version-1.0"), "version-1.0");
+        assert_eq!(super::strip_v("vNext"), "vNext");
     }
 
     #[test]

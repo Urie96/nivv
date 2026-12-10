@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
+use regex_lite::Regex;
 use serde_json::Value;
 
 use crate::config::{Entry, SourceSpec};
@@ -9,7 +10,7 @@ use crate::net;
 use crate::sources::{Layout, Record, Store};
 use crate::util::{
     detect_type_from_url, green, is_nix_base32, red, red_bright, run, sha256_hex, source_name,
-    yellow,
+    strip_v, yellow,
 };
 
 /// Update one entry, then its deps hash if it has a `build_attr`.
@@ -28,9 +29,27 @@ pub fn update(store: &mut Store, name: &str, entry: &Entry, layout: &Layout) -> 
             branch.as_deref(),
             rev.as_deref(),
         )?,
-        SourceSpec::GithubTag { repo, url } => github_tag(store, name, repo, url.as_deref())?,
+        SourceSpec::GithubTag {
+            repo,
+            url,
+            tag_regex,
+        } => github_tag(store, name, repo, url.as_deref(), tag_regex.as_ref())?,
         SourceSpec::GithubRelease { repo, url } => github_release(store, name, repo, url)?,
-        SourceSpec::Git { repo, url, branch } => git(store, name, repo, url, branch.as_deref())?,
+        SourceSpec::Git {
+            repo,
+            url,
+            branch,
+            tag,
+            tag_regex,
+        } => git(
+            store,
+            name,
+            repo,
+            url,
+            branch.as_deref(),
+            *tag,
+            tag_regex.as_ref(),
+        )?,
         SourceSpec::Pypi {
             package,
             version,
@@ -109,6 +128,18 @@ fn add(store: &mut Store, name: &str, url: &str, extra: &[(&str, String)]) -> Re
     for (key, value) in extra {
         set_str(&mut record, key, value);
     }
+    // Release tags often carry a `v` that the artifacts drop (`v0.51.1` tag,
+    // `kitty-0.51.1.dmg` asset, `1.5.7` version field): keep the stripped form
+    // next to the tag so Nix code does not have to `removePrefix "v"` itself.
+    let version_no_v = record
+        .get("version")
+        .and_then(Value::as_str)
+        .map(|version| (version, strip_v(version)))
+        .filter(|(version, no_v)| version != no_v)
+        .map(|(_, no_v)| no_v.to_string());
+    if let Some(version_no_v) = version_no_v {
+        set_str(&mut record, "version_no_v", &version_no_v);
+    }
 
     store.insert(name, record);
     Ok(())
@@ -178,6 +209,7 @@ fn github(
             ("repo", repo_name),
             ("rev", &rev),
             ("version", &version),
+            ("version_no_v", strip_v(&version)),
         ],
     );
     add(
@@ -193,8 +225,14 @@ fn github(
     )
 }
 
-fn github_tag(store: &mut Store, name: &str, repo: &str, url: Option<&str>) -> Result<()> {
-    let (tag, rev) = latest_tag(&format!("https://github.com/{repo}.git"))?;
+fn github_tag(
+    store: &mut Store,
+    name: &str,
+    repo: &str,
+    url: Option<&str>,
+    tag_regex: Option<&Regex>,
+) -> Result<()> {
+    let (tag, rev) = latest_tag(&format!("https://github.com/{repo}.git"), tag_regex)?;
     let (owner, repo_name) = split_repo(repo)?;
     let template = match url {
         Some(url) => url.to_string(),
@@ -207,6 +245,7 @@ fn github_tag(store: &mut Store, name: &str, repo: &str, url: Option<&str>) -> R
             ("repo", repo_name),
             ("rev", &rev),
             ("version", &tag),
+            ("version_no_v", strip_v(&tag)),
         ],
     );
     add(
@@ -227,7 +266,12 @@ fn github_release(store: &mut Store, name: &str, repo: &str, url: &str) -> Resul
     let (owner, repo_name) = split_repo(repo)?;
     let final_url = build_url(
         url,
-        &[("owner", owner), ("repo", repo_name), ("version", &version)],
+        &[
+            ("owner", owner),
+            ("repo", repo_name),
+            ("version", &version),
+            ("version_no_v", strip_v(&version)),
+        ],
     );
     add(
         store,
@@ -241,12 +285,34 @@ fn github_release(store: &mut Store, name: &str, repo: &str, url: &str) -> Resul
     )
 }
 
-fn git(store: &mut Store, name: &str, repo: &str, url: &str, branch: Option<&str>) -> Result<()> {
+fn git(
+    store: &mut Store,
+    name: &str,
+    repo: &str,
+    url: &str,
+    branch: Option<&str>,
+    tag: bool,
+    tag_regex: Option<&Regex>,
+) -> Result<()> {
     // git has no cheap way to ask for a commit date without cloning, so the
-    // human-facing `version` stays the branch name (or the rev).
-    let rev = latest_rev(repo, branch)?;
-    let version = branch.unwrap_or(&rev).to_string();
-    let final_url = build_url(url, &[("rev", &rev), ("version", &version)]);
+    // human-facing `version` stays the branch name (or the rev), and the tag
+    // when `tag = true`.
+    let (rev, version) = if tag {
+        let (tag_name, rev) = latest_tag(repo, tag_regex)?;
+        (rev, tag_name)
+    } else {
+        let rev = latest_rev(repo, branch)?;
+        let version = branch.unwrap_or(&rev).to_string();
+        (rev, version)
+    };
+    let final_url = build_url(
+        url,
+        &[
+            ("rev", &rev),
+            ("version", &version),
+            ("version_no_v", strip_v(&version)),
+        ],
+    );
     add(
         store,
         name,
@@ -381,8 +447,10 @@ fn latest_rev(repo_url: &str, branch: Option<&str>) -> Result<String> {
     }
 }
 
-/// Newest tag by version, plus the commit it points at.
-fn latest_tag(repo_url: &str) -> Result<(String, String)> {
+/// Newest tag by version, plus the commit it points at. `filter` rules out the
+/// tags it does not match: git sorts by version, so a pre-release like
+/// `v1.14.0-rc1` orders above `v1.13.5` and wins unless a pattern skips it.
+fn latest_tag(repo_url: &str, filter: Option<&Regex>) -> Result<(String, String)> {
     let stdout = run(
         "git",
         &[
@@ -392,24 +460,32 @@ fn latest_tag(repo_url: &str) -> Result<(String, String)> {
             repo_url.to_string(),
         ],
     )?;
-    let first = stdout
-        .lines()
-        .next()
-        .with_context(|| format!("no tags in {repo_url}"))?;
-    let (sha, refname) = first
-        .split_once('\t')
-        .with_context(|| format!("unexpected `git ls-remote` line: {first}"))?;
-    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("unexpected commit id in `git ls-remote` line: {first}");
+    for line in stdout.lines() {
+        let (tag, sha) =
+            parse_tag(line).with_context(|| format!("unexpected `git ls-remote` line: {line}"))?;
+        if filter.map_or(true, |filter| filter.is_match(tag)) {
+            return Ok((tag.to_string(), sha.to_string()));
+        }
     }
-    let tag = refname
-        .strip_prefix("refs/tags/")
-        .with_context(|| format!("unexpected ref in `git ls-remote` line: {first}"))?;
-    // Annotated tags show up twice: `refs/tags/v1` and the peeled
-    // `refs/tags/v1^{}`. The peeled line can sort first; the `^{}` is noise in
-    // the human-facing `version`, the sha is right either way.
+    match filter {
+        Some(filter) => bail!("no tag of {repo_url} matches `{}`", filter.as_str()),
+        None => bail!("no tags in {repo_url}"),
+    }
+}
+
+/// `(tag, sha)` of a `git ls-remote --tags` line.
+///
+/// Annotated tags show up twice, as `refs/tags/v1` and the peeled
+/// `refs/tags/v1^{}`. The peeled line can sort first; the `^{}` is noise in the
+/// human-facing `version`, and the sha is the commit either way.
+fn parse_tag(line: &str) -> Option<(&str, &str)> {
+    let (sha, refname) = line.split_once('\t')?;
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let tag = refname.strip_prefix("refs/tags/")?;
     let tag = tag.strip_suffix("^{}").unwrap_or(tag);
-    Ok((tag.to_string(), sha.to_string()))
+    (!tag.is_empty()).then_some((tag, sha))
 }
 
 fn update_deps_hash(
@@ -520,6 +596,13 @@ mod tests {
             ),
             "https://github.com/a/b/releases/download/1.0/x"
         );
+        assert_eq!(
+            build_url(
+                "https://x/<version>/tool-<version_no_v>.dmg",
+                &[("version", "v0.51.1"), ("version_no_v", strip_v("v0.51.1"))],
+            ),
+            "https://x/v0.51.1/tool-0.51.1.dmg"
+        );
     }
 
     #[test]
@@ -529,6 +612,21 @@ mod tests {
             "0-unstable-2026-12-06"
         );
         assert_eq!(unstable_version(None, "main".into()), "main");
+    }
+
+    #[test]
+    fn tag_lines() {
+        let sha = "c198099c17aba7664842f71038e5db00e5664961";
+        assert_eq!(
+            parse_tag(&format!("{sha}\trefs/tags/v1.2.3")),
+            Some(("v1.2.3", sha))
+        );
+        assert_eq!(
+            parse_tag(&format!("{sha}\trefs/tags/v1.2.3^{{}}")),
+            Some(("v1.2.3", sha))
+        );
+        assert_eq!(parse_tag(&format!("{sha}\trefs/heads/main")), None);
+        assert_eq!(parse_tag("nonsense"), None);
     }
 
     #[test]
