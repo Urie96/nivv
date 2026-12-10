@@ -42,6 +42,10 @@ pub fn update(store: &mut Store, name: &str, entry: &Entry, root: &Path) -> Resu
     }
 
     if let Some(hash_path) = &entry.hash_path {
+        // `nix-build` evaluates `sources.json` from disk, so the rev and hash we
+        // just resolved have to land there first — otherwise the vendor hash we
+        // read back belongs to the previous source.
+        store.save()?;
         update_vendor_hash(store, name, hash_path, root)?;
     }
     Ok(())

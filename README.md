@@ -205,15 +205,36 @@ source at a local checkout.
 
 ## Vendor hashes
 
+`sha256` pins the source. It does not pin what the build downloads afterwards:
+Go modules, npm dependencies, Rust crates, Elixir packages. Nix builds offline,
+so that set has to be pinned separately, as `vendorHash` / `npmDepsHash` /
+`cargoHash` / `mixDepsHash`. It changes whenever the upstream dependency set
+changes — on most source updates — which is why it is worth automating.
+
 `hash_path = "foo"` runs
 
 ```sh
 nix-build <--root> --no-link -A pkgs.foo
 ```
 
-and scrapes the hash Nix prints on a mismatch, storing it as `vendor_hash`.
-A mismatch makes `nix-build` exit non-zero; that is the normal outcome, so it is
-not treated as a failure.
+and scrapes the hash Nix prints on a mismatch, storing it as `vendor_hash`:
+
+```json
+"vendor_hash": "sha256-Yu9S1XS/37gCbJ6nehqjhy7w2BOI7tQnOrWP59kwzdc="
+```
+
+A mismatch makes `nix-build` exit non-zero; that is the normal outcome here, not
+a failure. Once the hash is right the build succeeds, nothing is printed, and
+`vendor_hash` is left alone.
+
+Two ordering requirements:
+
+- The attribute you name has to be the one that consumes `src.vendor_hash`
+  (usually `vendorHash = sources.foo.vendor_hash or "";`). If it is not, Nix
+  never reports a mismatch and no hash is written.
+- The resolved source must be on disk before `nix-build` evaluates, otherwise
+  the hash you read back belongs to the previous rev. `nivv` writes
+  `sources.json` first for exactly this reason.
 
 ```sh
 nivv --root ./nix claude-code    # nix-build runs in ./nix
