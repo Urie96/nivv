@@ -15,13 +15,18 @@
   nix,
 }:
 
-rustPlatform.buildRustPackage {
+rustPlatform.buildRustPackage (finalAttrs: {
   pname = "nivv";
   version = "0.1.0";
 
   src = ./.;
 
   cargoLock.lockFile = ./Cargo.lock;
+
+  # `--version` should print the name of the thing the user installed, so a
+  # packager that overrides `version` only has to override `version`: finalAttrs
+  # is re-evaluated on override, so this follows it.
+  NIVV_VERSION = finalAttrs.version;
 
   nativeBuildInputs = [ makeWrapper ];
 
@@ -34,4 +39,4 @@ rustPlatform.buildRustPackage {
     mainProgram = "nivv";
     platforms = lib.platforms.unix;
   };
-}
+})

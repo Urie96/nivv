@@ -8,6 +8,14 @@ mod util;
 
 use anyhow::{Context, Result};
 
+/// Packaging can set `NIVV_VERSION` at build time so `--version` matches the
+/// derivation name (`nivv-0-unstable-<date>`); outside of Nix this is just the
+/// crate version from Cargo.toml.
+const VERSION: &str = match option_env!("NIVV_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 use crate::cli::Command;
 use crate::sources::{Layout, Store};
 
@@ -25,7 +33,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Version => {
-            println!("nivv {}", env!("CARGO_PKG_VERSION"));
+            println!("nivv {VERSION}");
             Ok(())
         }
         Command::Init { force } => init::run(force),
