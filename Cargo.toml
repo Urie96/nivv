@@ -1,0 +1,18 @@
+[package]
+name = "nivv"
+version = "0.1.0"
+edition = "2021"
+description = "niv fork: track GitHub tags/releases, npm, PyPI and container images"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.8"
+ureq = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

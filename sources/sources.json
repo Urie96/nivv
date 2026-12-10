@@ -1,0 +1,12 @@
+{
+  "nixpkgs": {
+    "name": "nixpkgs",
+    "owner": "NixOS",
+    "repo": "nixpkgs",
+    "rev": "f13cc2263db2091fb4650f8029eb334455cbde33",
+    "sha256": "101xhac7fam2s52l79qrajwx95svjpipr0jhvc54r0f0hz2ajhri",
+    "type": "tarball",
+    "url": "https://github.com/NixOS/nixpkgs/archive/f13cc2263db2091fb4650f8029eb334455cbde33.tar.gz",
+    "version": "0-unstable-2026-12-06"
+  }
+}

@@ -1,0 +1,33 @@
+# Read by nivv together with sources.json from this directory.
+#
+#   nivv            sync every source declared here
+#   nivv <name>     sync a single source
+#   nivv --help     full usage
+#
+# Exactly one source type per entry:
+#   github         = "owner/repo"     # follow HEAD of the default branch, or `branch` / `rev`
+#   github_tag     = "owner/repo"     # follow the newest tag, sorted by version
+#   github_release = "owner/repo"     # follow releases/latest
+#   git            = "<repo url>"     # plain git remote, `url` is required
+#   npm            = "<package>"
+#   pypi           = "<package>"
+#   image          = "<name>:<tag>"   # container image, tag defaults to "latest"
+#
+# Options:
+#   url              download URL template; <owner> <repo> <rev> <version> are substituted
+#   branch           github / git: branch to follow
+#   rev              github: pin an exact revision
+#   version          npm / pypi: pin an exact version
+#   wheel            pypi: fetch the wheel instead of the sdist
+#   pinned           true: never update this entry
+#   hash_path        attribute under `pkgs.` whose build provides the vendor hash
+#
+# `version` in the generated sources.json: tag/release sources use the tag name,
+# branch and rev sources use the nix-update convention `0-unstable-<commit date>`.
+# `git` sources keep the branch name (or the rev): asking git for a commit date
+# without cloning is not worth it. sources.nix never reads `version`, it is only
+# there for humans.
+
+[nixpkgs]
+github = "NixOS/nixpkgs"
+branch = "nixos-unstable"
