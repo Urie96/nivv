@@ -1,12 +1,17 @@
-# Rust rewrite of nivv. Runtime deps mirror the old Python wrapper: `git` for
-# github_tag / git sources and `nix` for nix-prefetch-url / nix-build.
-# `skopeo` and `nix-prefetch-docker` (image sources) are deliberately not in
-# PATH: only projects that pin container images need them.
+# Runtime deps: `git` for github_tag / git sources and `nix` for
+# nix-prefetch-url / nix-build. `skopeo` and `nix-prefetch-docker` (image
+# sources) are deliberately not in PATH: only projects that pin container images
+# need them.
+#
+# gitMinimal instead of git: nivv only ever runs `git ls-remote`, so the
+# pythonSupport / sendEmailSupport / docs of the full git are dead weight
+# (387 MiB -> 154 MiB of closure, i.e. 482 -> 257 MiB for nivv). ssh remotes
+# still work as long as `ssh` is on PATH.
 {
   lib,
   rustPlatform,
   makeWrapper,
-  git,
+  gitMinimal,
   nix,
 }:
 
@@ -21,7 +26,7 @@ rustPlatform.buildRustPackage {
   nativeBuildInputs = [ makeWrapper ];
 
   postInstall = ''
-    wrapProgram $out/bin/nivv --prefix PATH : ${lib.makeBinPath [ git nix ]}
+    wrapProgram $out/bin/nivv --prefix PATH : ${lib.makeBinPath [ gitMinimal nix ]}
   '';
 
   meta = {

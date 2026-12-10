@@ -30,6 +30,11 @@ Or with cargo:
 cargo install --path .
 ```
 
+The binary is ~2.8 MB and starts in about 1 ms. In the Nix build the wrapper
+puts `nix` and `gitMinimal` on `PATH`: nivv only ever runs `git ls-remote`, and
+the full `git` would drag its Python/Perl support along (387 MiB of closure
+instead of 154 MiB).
+
 ## Quick start
 
 ```sh
@@ -220,7 +225,7 @@ nivv --root ./nix claude-code    # nix-build runs in ./nix
 | --- | --- |
 | `nix-prefetch-url` | every `tarball` / `file` hash |
 | `nix-build` | `hash_path` |
-| `git` | `github_tag`, `git` (`ls-remote`, no clone) |
+| `git` (`gitMinimal` in the Nix package) | `github_tag`, `git` (`ls-remote`, no clone) |
 | `skopeo` | `image`: reading the raw manifest |
 | `nix-prefetch-docker` | `image`: turning the digest into a Nix hash |
 
