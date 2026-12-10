@@ -13,8 +13,10 @@ USAGE
 OPTIONS
   --config <FILE>   config file, instead of auto-detecting one
   --sources <FILE>  sources.json to read and write (default: next to the config)
-  --root <DIR>      directory `nix-build` runs in, for entries with `hash_path`
+  --root <DIR>      directory the build runs in, for entries with `build_attr`
                     (default: .)
+  --flake           resolve `build_attr` with `nix build <root>#<attr>` instead
+                    of `nix-build <root> -A pkgs.<attr>`
   -f, --force       init: overwrite files that already exist
   -h, --help        show this help
   -V, --version     show the version
@@ -30,7 +32,7 @@ TYPES  (see the comments in sources/config.toml)
 
 EXTERNAL TOOLS
   nix-prefetch-url                hashing tarballs and files
-  nix-build                       vendor hashes, for entries with `hash_path`
+  nix-build / nix build           deps hashes, for entries with `build_attr`
   git                             github_tag and git sources
   skopeo, nix-prefetch-docker     image sources
 ";
@@ -46,6 +48,7 @@ pub enum Command {
         config: Option<PathBuf>,
         sources: Option<PathBuf>,
         root: PathBuf,
+        flake: bool,
     },
 }
 
@@ -54,6 +57,7 @@ pub fn parse(args: Vec<String>) -> Result<Command> {
     let mut config = None;
     let mut sources = None;
     let mut root = PathBuf::from(".");
+    let mut flake = false;
     let mut force = false;
 
     let mut args = args.into_iter();
@@ -65,6 +69,7 @@ pub fn parse(args: Vec<String>) -> Result<Command> {
             "-h" | "--help" | "help" => return Ok(Command::Help),
             "-V" | "--version" => return Ok(Command::Version),
             "-f" | "--force" => force = true,
+            "--flake" => flake = true,
             "--config" => config = Some(PathBuf::from(take("--config")?)),
             "--sources" => sources = Some(PathBuf::from(take("--sources")?)),
             "--root" => root = PathBuf::from(take("--root")?),
@@ -101,5 +106,6 @@ pub fn parse(args: Vec<String>) -> Result<Command> {
         config,
         sources,
         root,
+        flake,
     })
 }

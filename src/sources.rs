@@ -49,8 +49,11 @@ impl Store {
 pub struct Layout {
     pub config: PathBuf,
     pub sources: PathBuf,
-    /// Directory `nix-build` runs in, for entries with `hash_path`.
+    /// Directory the build runs in, for entries with `build_attr`.
     pub root: PathBuf,
+    /// Resolve `build_attr` through `nix build <root>#<attr>` (flake) instead of
+    /// `nix-build <root> -A pkgs.<attr>` (plain default.nix).
+    pub flake: bool,
 }
 
 impl Layout {
@@ -60,6 +63,7 @@ impl Layout {
         config: Option<PathBuf>,
         sources: Option<PathBuf>,
         root: PathBuf,
+        flake: bool,
     ) -> Result<Self> {
         let config = match config {
             Some(config) => config,
@@ -89,6 +93,7 @@ impl Layout {
             config,
             sources,
             root,
+            flake,
         })
     }
 }

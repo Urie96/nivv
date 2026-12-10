@@ -9,8 +9,8 @@ pub struct Entry {
     pub spec: SourceSpec,
     /// `pinned = true`: never touch this source again.
     pub pinned: bool,
-    /// Attribute under `pkgs.` whose build supplies the vendor hash.
-    pub hash_path: Option<String>,
+    /// Attribute under `pkgs.` whose build supplies the deps hash.
+    pub build_attr: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -68,7 +68,7 @@ struct Raw {
     version: Option<String>,
     wheel: Option<bool>,
     pinned: Option<bool>,
-    hash_path: Option<String>,
+    build_attr: Option<String>,
 }
 
 macro_rules! reject {
@@ -102,7 +102,7 @@ impl Raw {
         }
 
         let pinned = raw.pinned.unwrap_or(false);
-        let hash_path = raw.hash_path.clone();
+        let build_attr = raw.build_attr.clone();
 
         let spec = if let Some(repo) = raw.github {
             reject!(
@@ -248,7 +248,7 @@ impl Raw {
         Ok(Entry {
             spec,
             pinned,
-            hash_path,
+            build_attr,
         })
     }
 }

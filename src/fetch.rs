@@ -1,5 +1,4 @@
 use std::io::{BufRead, BufReader};
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
@@ -7,14 +6,14 @@ use serde_json::Value;
 
 use crate::config::{Entry, SourceSpec};
 use crate::net;
-use crate::sources::{Record, Store};
+use crate::sources::{Layout, Record, Store};
 use crate::util::{
     detect_type_from_url, green, is_nix_base32, red, red_bright, run, sha256_hex, source_name,
     yellow,
 };
 
-/// Update one entry, then its vendor hash if it has a `hash_path`.
-pub fn update(store: &mut Store, name: &str, entry: &Entry, root: &Path) -> Result<()> {
+/// Update one entry, then its deps hash if it has a `build_attr`.
+pub fn update(store: &mut Store, name: &str, entry: &Entry, layout: &Layout) -> Result<()> {
     match &entry.spec {
         SourceSpec::Github {
             repo,
@@ -41,12 +40,12 @@ pub fn update(store: &mut Store, name: &str, entry: &Entry, root: &Path) -> Resu
         SourceSpec::Docker { image } => docker(store, name, image)?,
     }
 
-    if let Some(hash_path) = &entry.hash_path {
+    if let Some(build_attr) = &entry.build_attr {
         // `nix-build` evaluates `sources.json` from disk, so the rev and hash we
-        // just resolved have to land there first — otherwise the vendor hash we
+        // just resolved have to land there first — otherwise the deps hash we
         // read back belongs to the previous source.
         store.save()?;
-        update_vendor_hash(store, name, hash_path, root)?;
+        update_deps_hash(store, name, build_attr, layout)?;
     }
     Ok(())
 }
@@ -409,60 +408,75 @@ fn latest_tag(repo_url: &str) -> Result<(String, String)> {
     Ok((tag.to_string(), sha.to_string()))
 }
 
-fn update_vendor_hash(store: &mut Store, name: &str, hash_path: &str, root: &Path) -> Result<()> {
-    let hash = nix_build_hash(root, hash_path)?;
-    println!("vendor hash: {}", hash.as_deref().unwrap_or("(none)"));
+fn update_deps_hash(
+    store: &mut Store,
+    name: &str,
+    build_attr: &str,
+    layout: &Layout,
+) -> Result<()> {
+    let hash = nix_build_hash(layout, build_attr)?;
+    println!("deps hash: {}", hash.as_deref().unwrap_or("(none)"));
     let Some(hash) = hash else {
         println!(
-            "{} `nix-build` reported no vendor hash for pkgs.{hash_path}",
+            "{} the Nix build of `{build_attr}` reported no deps hash",
             red("warning:")
         );
         return Ok(());
     };
     println!(
         "{}",
-        green(&format!("Updating [{name}] vendor hash to {hash}"))
+        green(&format!("Updating [{name}] deps hash to {hash}"))
     );
     let record = store
         .records
         .get_mut(name)
         .with_context(|| format!("[{name}] is not in {}", store.path.display()))?;
-    set_str(record, "vendor_hash", &hash);
+    set_str(record, "deps_hash", &hash);
     Ok(())
 }
 
-/// Build `pkgs.<hash_path>` and read the hash Nix prints on a mismatch.
-fn nix_build_hash(root: &Path, hash_path: &str) -> Result<Option<String>> {
-    println!(
-        "Running command: nix-build {} --no-link -A pkgs.{hash_path}",
-        root.display()
-    );
-    let mut child = Command::new("nix-build")
-        .arg(root)
-        .arg("--no-link")
-        .arg("-A")
-        .arg(format!("pkgs.{hash_path}"))
+/// Build the package behind `build_attr` and read the hash Nix prints on a
+/// mismatch. Flake mode asks for a flake output, everything else for
+/// `pkgs.<build_attr>` in the directory's `default.nix`.
+fn nix_build_hash(layout: &Layout, build_attr: &str) -> Result<Option<String>> {
+    let mut command = Command::new(if layout.flake { "nix" } else { "nix-build" });
+    if layout.flake {
+        let target = format!("{}#{build_attr}", layout.root.display());
+        println!("Running command: nix build {target} --no-link");
+        command.arg("build").arg("--no-link").arg(target);
+    } else {
+        println!(
+            "Running command: nix-build {} --no-link -A pkgs.{build_attr}",
+            layout.root.display()
+        );
+        command
+            .arg(&layout.root)
+            .arg("--no-link")
+            .arg("-A")
+            .arg(format!("pkgs.{build_attr}"));
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .context("could not run `nix-build`")?;
+        .context("could not run the Nix build")?;
 
     let mut hash = None;
     if let Some(stderr) = child.stderr.take() {
         for line in BufReader::new(stderr).lines() {
-            let line = line.context("reading `nix-build` stderr")?;
+            let line = line.context("reading the Nix build's stderr")?;
             println!("{line}");
             if let Some(found) = parse_got(&line) {
                 hash = Some(found);
             }
         }
     }
-    // A vendor hash mismatch is the normal outcome here, and it makes
+    // A deps hash mismatch is the normal outcome here, and it makes
     // `nix-build` exit non-zero. Only surface real failures.
     let status = child.wait()?;
     if !status.success() && hash.is_none() {
-        eprintln!("{} `nix-build` failed with {status}", red("warning:"));
+        eprintln!("{} the Nix build failed with {status}", red("warning:"));
     }
     Ok(hash)
 }

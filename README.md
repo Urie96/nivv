@@ -2,7 +2,7 @@
 
 Pins the sources of a Nix project, and follows them on demand. It is a [niv]
 fork that can also track GitHub tags and releases, npm packages, PyPI packages
-and container images, and that keeps `vendor_hash` up to date for vendored
+and container images, and that keeps `deps_hash` up to date for vendored
 builds.
 
 The whole tool is one self-contained binary. It shells out to Nix for hashing
@@ -65,7 +65,8 @@ nivv init                 create ./sources with config.toml, sources.nix, source
 | --- | --- |
 | `--config <FILE>` | config file, instead of auto-detecting one |
 | `--sources <FILE>` | `sources.json` to read and write (default: next to the config) |
-| `--root <DIR>` | directory `nix-build` runs in, for entries with `hash_path` (default: `.`) |
+| `--root <DIR>` | directory the build runs in, for entries with `build_attr` (default: `.`) |
+| `--flake` | resolve `build_attr` with `nix build <root>#<attr>` instead of `nix-build <root> -A pkgs.<attr>` |
 | `-f`, `--force` | `init`: overwrite files that already exist |
 | `-h`, `--help` | usage |
 | `-V`, `--version` | version |
@@ -104,7 +105,7 @@ url            = "https://github.com/google-gemini/gemini-cli/releases/download/
 
 [claude-code]
 npm       = "@anthropic-ai/claude-code"
-hash_path = "claude-code"
+build_attr = "claude-code"
 
 [six]
 pypi = "six"
@@ -135,7 +136,7 @@ image = "homebridge/homebridge"
 | `version` | `npm`, `pypi` | pin an exact version |
 | `wheel` | `pypi` | fetch the wheel instead of the sdist |
 | `pinned` | all | `true`: never update this entry |
-| `hash_path` | all | attribute under `pkgs.` whose build supplies the vendor hash |
+| `build_attr` | all | attribute whose build supplies the deps hash: `pkgs.<attr>` in `<root>/default.nix`, or `<root>#<attr>` under `--flake` |
 
 URL templates substitute `<owner>`, `<repo>`, `<rev>` and `<version>`.
 `github` and `github_tag` default to
@@ -203,7 +204,7 @@ source at a local checkout.
 - `pinned = true` means "keep whatever is already resolved". A pinned source
   that is not in `sources.json` yet is still fetched once, then left alone.
 
-## Vendor hashes
+## Dependency hashes
 
 `sha256` pins the source. It does not pin what the build downloads afterwards:
 Go modules, npm dependencies, Rust crates, Elixir packages. Nix builds offline,
@@ -211,33 +212,47 @@ so that set has to be pinned separately, as `vendorHash` / `npmDepsHash` /
 `cargoHash` / `mixDepsHash`. It changes whenever the upstream dependency set
 changes — on most source updates — which is why it is worth automating.
 
-`hash_path = "foo"` runs
+`build_attr` names the package whose build reports that hash:
 
-```sh
-nix-build <--root> --no-link -A pkgs.foo
+| Project layout | Command |
+| --- | --- |
+| `<root>/default.nix` | `nix-build <root> --no-link -A pkgs.<build_attr>` |
+| flake, with `--flake` | `nix build <root>#<build_attr> --no-link` |
+
+Both print the same line on a mismatch, which nivv scrapes and stores as
+`deps_hash`:
+
 ```
-
-and scrapes the hash Nix prints on a mismatch, storing it as `vendor_hash`:
+         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+            got:    sha256-Yu9S1XS/37gCbJ6nehqjhy7w2BOI7tQnOrWP59kwzdc=
+```
 
 ```json
-"vendor_hash": "sha256-Yu9S1XS/37gCbJ6nehqjhy7w2BOI7tQnOrWP59kwzdc="
+"deps_hash": "sha256-Yu9S1XS/37gCbJ6nehqjhy7w2BOI7tQnOrWP59kwzdc="
 ```
 
-A mismatch makes `nix-build` exit non-zero; that is the normal outcome here, not
+A mismatch makes the build exit non-zero; that is the normal outcome here, not
 a failure. Once the hash is right the build succeeds, nothing is printed, and
-`vendor_hash` is left alone.
+`deps_hash` is left alone.
 
-Two ordering requirements:
+Three requirements:
 
-- The attribute you name has to be the one that consumes `src.vendor_hash`
-  (usually `vendorHash = sources.foo.vendor_hash or "";`). If it is not, Nix
-  never reports a mismatch and no hash is written.
-- The resolved source must be on disk before `nix-build` evaluates, otherwise
-  the hash you read back belongs to the previous rev. `nivv` writes
-  `sources.json` first for exactly this reason.
+- The attribute you name has to be the one that consumes `src.deps_hash`
+  (usually `vendorHash = sources.foo.deps_hash or "";`). If it is not, Nix never
+  reports a mismatch and no hash is written.
+- The resolved source must be on disk before the build evaluates, otherwise the
+  hash you read back belongs to the previous rev. `nivv` writes `sources.json`
+  first for exactly this reason.
+- Under `--flake`, `build_attr` is a flake output attribute path: `foo` becomes
+  `<root>#foo`, resolved for the current system, and
+  `packages.x86_64-linux.foo` pins one explicitly. The flake has to evaluate
+  purely (no `<nixpkgs>` from `NIX_PATH`), and `sources.json` has to be
+  **git-tracked**: Nix copies the git tree for a local flake ref, so an
+  untracked `sources.json` is invisible to the build.
 
 ```sh
-nivv --root ./nix claude-code    # nix-build runs in ./nix
+nivv --root ./nix claude-code            # nix-build runs in ./nix
+nivv --flake claude-code                 # nix build .#claude-code
 ```
 
 ## External tools
@@ -245,7 +260,7 @@ nivv --root ./nix claude-code    # nix-build runs in ./nix
 | Tool | Used for |
 | --- | --- |
 | `nix-prefetch-url` | every `tarball` / `file` hash |
-| `nix-build` | `hash_path` |
+| `nix-build` or `nix build` | `build_attr` |
 | `git` (`gitMinimal` in the Nix package) | `github_tag`, `git` (`ls-remote`, no clone) |
 | `skopeo` | `image`: reading the raw manifest |
 | `nix-prefetch-docker` | `image`: turning the digest into a Nix hash |
@@ -264,7 +279,7 @@ pins images. Images are always resolved for `linux/amd64`.
 
 - Tracks GitHub tags and releases, npm, PyPI and container images, not just
   git revs and URLs.
-- `pinned`, `hash_path` / `vendor_hash`, and pruning of removed sources.
+- `pinned`, `build_attr` / `deps_hash`, and pruning of removed sources.
 - Config and output live together in `sources/` instead of the current
   directory, and paths are never derived from the location of `sources.nix`.
 - Invalid config is an error instead of being ignored.

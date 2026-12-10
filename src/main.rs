@@ -34,8 +34,9 @@ fn run() -> Result<()> {
             config,
             sources,
             root,
+            flake,
         } => {
-            let layout = Layout::discover(config, sources, root)?;
+            let layout = Layout::discover(config, sources, root, flake)?;
             let entries = config::load(&layout.config)?;
             let mut store = Store::load(layout.sources.clone())?;
 
@@ -43,7 +44,7 @@ fn run() -> Result<()> {
                 let entry = entries.get(&name).with_context(|| {
                     format!("[{name}] is not declared in {}", layout.config.display())
                 })?;
-                fetch::update(&mut store, &name, entry, &layout.root)?;
+                fetch::update(&mut store, &name, entry, &layout)?;
                 return store.save();
             }
 
@@ -55,7 +56,7 @@ fn run() -> Result<()> {
                 if entry.pinned && store.get(name).is_some() {
                     continue;
                 }
-                fetch::update(&mut store, name, entry, &layout.root)?;
+                fetch::update(&mut store, name, entry, &layout)?;
                 store.save()?;
             }
             Ok(())

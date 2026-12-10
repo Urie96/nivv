@@ -20,7 +20,8 @@
 #   version          npm / pypi: pin an exact version
 #   wheel            pypi: fetch the wheel instead of the sdist
 #   pinned           true: never update this entry
-#   hash_path        attribute under `pkgs.` whose build provides the vendor hash
+#   build_attr       attribute whose build provides the deps hash: `pkgs.<attr>`
+#                    in <root>/default.nix, or `.<root>#<attr>` with --flake
 #
 # `version` in the generated sources.json: tag/release sources use the tag name,
 # branch and rev sources use the nix-update convention `0-unstable-<commit date>`.
